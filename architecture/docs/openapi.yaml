@@ -1,0 +1,358 @@
+openapi: 3.0.3
+info:
+  title: API обработки отзывов интернет-магазина
+  version: 1.0.0
+  description: >
+    Проектный контракт пилота для варианта 1. Приём описывает FR-01 из ПР-2,
+    чтение состояния — FR-09. Рейтинг и тональность обрабатываются независимо.
+servers:
+  - url: https://reviews.example.com
+    description: Пример адреса пилотного окружения
+security:
+  - bearerAuth: []
+paths:
+  /v1/reviews:
+    post:
+      operationId: submitReview
+      summary: Принять отзыв
+      description: >
+        Доступно системе магазина. Для нового ID сервис сам фиксирует received_at
+        при входе запроса. Для 1–2 звёзд он сохраняет задачу доставки в одной
+        транзакции с отзывом. Классификация и доставка выполняются в фоне.
+        Повтор с тем же review_id, рейтингом и текстом возвращает текущий статус.
+        Для сравнения текста используется исходная строка после разбора JSON.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewInput'
+            examples:
+              criticalReview:
+                summary: Отзыв на две звезды
+                value:
+                  review_id: 3f2a4e32-cbac-4c52-89ca-1db2c5ef3d41
+                  rating: 2
+                  text: Заказ так и не доставили
+              emptyText:
+                summary: Пустой текст при оценке в одну звезду
+                value:
+                  review_id: a710ca63-a3d0-41f2-b078-da4a28fb141f
+                  rating: 1
+                  text: ''
+      responses:
+        '202':
+          description: Отзыв и задачи сохранены. Обработка продолжается в фоне
+          headers:
+            Location:
+              required: true
+              description: Относительный URL статуса отзыва
+              schema:
+                type: string
+                example: /v1/reviews/3f2a4e32-cbac-4c52-89ca-1db2c5ef3d41
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewStatus'
+              examples:
+                accepted:
+                  value:
+                    review_id: 3f2a4e32-cbac-4c52-89ca-1db2c5ef3d41
+                    received_at: '2026-12-05T10:00:00Z'
+                    critical: true
+                    classification:
+                      status: pending
+                    delivery:
+                      status: pending
+                      sla_status: pending
+                emptyText:
+                  value:
+                    review_id: a710ca63-a3d0-41f2-b078-da4a28fb141f
+                    received_at: '2026-12-05T10:00:05Z'
+                    critical: true
+                    classification:
+                      status: needs_review
+                      reason: empty_text
+                    delivery:
+                      status: pending
+                      sla_status: pending
+        '200':
+          $ref: '#/components/responses/CurrentStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Этот ID уже связан с другим рейтингом или текстом
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: REVIEW_ID_CONFLICT
+                message: ID уже использован для другого отзыва
+                request_id: 97246f9c-b7ef-497f-93a4-e0f984ae2b7c
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/reviews/{review_id}:
+    get:
+      operationId: getReviewStatus
+      summary: Получить статус отзыва по ID
+      description: Доступно системе магазина и оператору. Ответ содержит статусы и метки времени
+      parameters:
+        - name: review_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ReviewId'
+      responses:
+        '200':
+          $ref: '#/components/responses/CurrentStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Отзыв с таким ID не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: REVIEW_NOT_FOUND
+                message: Отзыв не найден
+                request_id: 97246f9c-b7ef-497f-93a4-e0f984ae2b7c
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    ReviewId:
+      type: string
+      format: uuid
+      description: Стабильный уникальный ID отзыва из системы магазина
+    ReviewInput:
+      type: object
+      additionalProperties: false
+      required: [review_id, rating, text]
+      properties:
+        review_id:
+          $ref: '#/components/schemas/ReviewId'
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        text:
+          type: string
+          minLength: 0
+          maxLength: 5000
+          description: >
+            Обязательное поле, null запрещён. Лимит измеряется в кодовых точках
+            Unicode до нормализации. Пустая и пробельная строки принимаются,
+            тональность получает статус needs_review.
+    ReviewStatus:
+      type: object
+      additionalProperties: false
+      required: [review_id, received_at, critical, classification, delivery]
+      properties:
+        review_id:
+          $ref: '#/components/schemas/ReviewId'
+        received_at:
+          type: string
+          format: date-time
+          description: Время входа первого успешно зарегистрированного запроса в API Service, UTC
+        critical:
+          type: boolean
+          description: true для оценки 1 или 2 звезды
+        classification:
+          oneOf:
+            - $ref: '#/components/schemas/ClassificationPending'
+            - $ref: '#/components/schemas/ClassificationComplete'
+            - $ref: '#/components/schemas/ClassificationNeedsReview'
+        delivery:
+          oneOf:
+            - $ref: '#/components/schemas/DeliveryNotRequired'
+            - $ref: '#/components/schemas/DeliveryPending'
+            - $ref: '#/components/schemas/DeliveryComplete'
+    ClassificationPending:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pending]
+    ClassificationComplete:
+      type: object
+      additionalProperties: false
+      required: [status, sentiment, model_version]
+      properties:
+        status:
+          type: string
+          enum: [classified]
+        sentiment:
+          type: string
+          enum: [positive, negative]
+        model_version:
+          type: string
+          minLength: 1
+    ClassificationNeedsReview:
+      type: object
+      additionalProperties: false
+      required: [status, reason]
+      properties:
+        status:
+          type: string
+          enum: [needs_review]
+        reason:
+          type: string
+          enum: [empty_text, model_error]
+    DeliveryNotRequired:
+      type: object
+      additionalProperties: false
+      required: [status, sla_status]
+      properties:
+        status:
+          type: string
+          enum: [not_required]
+        sla_status:
+          type: string
+          enum: [not_applicable]
+    DeliveryPending:
+      type: object
+      additionalProperties: false
+      required: [status, sla_status]
+      properties:
+        status:
+          type: string
+          enum: [pending]
+        sla_status:
+          type: string
+          enum: [pending, overdue]
+          description: overdue появляется при ожидании ACK свыше 900 секунд
+    DeliveryComplete:
+      type: object
+      additionalProperties: false
+      required: [status, sla_status, delivered_at]
+      properties:
+        status:
+          type: string
+          enum: [delivered]
+        sla_status:
+          type: string
+          enum: [met, missed]
+          description: met при разнице delivered_at и received_at до 900 секунд включительно
+        delivered_at:
+          type: string
+          format: date-time
+          description: Время получения положительного ACK службой API, UTC
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id]
+      properties:
+        code:
+          type: string
+          enum: [INVALID_REQUEST, UNAUTHORIZED, FORBIDDEN, REVIEW_NOT_FOUND, REVIEW_ID_CONFLICT, INTERNAL_ERROR]
+        message:
+          type: string
+          description: Сообщение без исходных значений и технических подробностей
+        request_id:
+          type: string
+          format: uuid
+        field:
+          type: string
+          description: Имя поля из контракта, если оно известно
+          enum: [review_id, rating, text]
+  responses:
+    CurrentStatus:
+      description: Текущее состояние отзыва
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ReviewStatus'
+          examples:
+            deliveredOnTime:
+              value:
+                review_id: 3f2a4e32-cbac-4c52-89ca-1db2c5ef3d41
+                received_at: '2026-12-05T10:00:00Z'
+                critical: true
+                classification:
+                  status: classified
+                  sentiment: negative
+                  model_version: v1
+                delivery:
+                  status: delivered
+                  sla_status: met
+                  delivered_at: '2026-12-05T10:15:00Z'
+            deliveredLateAfterModelFailure:
+              value:
+                review_id: a710ca63-a3d0-41f2-b078-da4a28fb141f
+                received_at: '2026-12-05T10:00:00Z'
+                critical: true
+                classification:
+                  status: needs_review
+                  reason: model_error
+                delivery:
+                  status: delivered
+                  sla_status: missed
+                  delivered_at: '2026-12-05T10:15:01Z'
+    BadRequest:
+      description: Некорректный JSON или ошибка валидации
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            invalidRating:
+              value:
+                code: INVALID_REQUEST
+                field: rating
+                message: Оценка должна быть целым числом от 1 до 5
+                request_id: 97246f9c-b7ef-497f-93a4-e0f984ae2b7c
+            invalidUuid:
+              value:
+                code: INVALID_REQUEST
+                field: review_id
+                message: ID отзыва должен быть UUID
+                request_id: 97246f9c-b7ef-497f-93a4-e0f984ae2b7c
+    InternalError:
+      description: >
+        Сервис не смог завершить операцию или подтвердить её результат.
+        После ответа 500 при POST безопасно повторить тот же запрос с тем же ID.
+        Сбой модели или службы качества отражается в статусах фоновой обработки.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INTERNAL_ERROR
+            message: Не удалось завершить операцию
+            request_id: 97246f9c-b7ef-497f-93a4-e0f984ae2b7c
+    Unauthorized:
+      description: Учетные данные отсутствуют или недействительны
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UNAUTHORIZED
+            message: Требуется действительный токен доступа
+            request_id: 97246f9c-b7ef-497f-93a4-e0f984ae2b7c
+    Forbidden:
+      description: Учётной записи недоступна эта операция
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: FORBIDDEN
+            message: Недостаточно прав для этой операции
+            request_id: 97246f9c-b7ef-497f-93a4-e0f984ae2b7c
