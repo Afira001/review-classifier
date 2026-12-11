@@ -11,4 +11,6 @@
 | [docs/c4-component.md](docs/c4-component.md) | Компоненты API Service и порядок обработки |
 | [docs/rationale.md](docs/rationale.md) | Решения, компромиссы и проверки по ПР‑1 и ПР‑2 |
 
+Схема слоёв и обе диаграммы C4 записаны в Mermaid в файлах из таблицы. OpenAPI описывает целевой API проекта. Контракт работающего сервиса из ПР-4 находится в [hw4/openapi.yaml](../hw4/openapi.yaml).
+
 OpenAPI проверен Swagger Parser, примеры запросов и ответов — по схемам. Все три диаграммы проверены рендером Mermaid 11.
