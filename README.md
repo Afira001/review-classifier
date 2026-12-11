@@ -8,7 +8,7 @@
 | ПР-2. Требования | [Таблица требований](hw2/requirements.xlsx), [как устроена таблица](hw2/README.md) |
 | ПР-3. Архитектура | [Диаграммы, целевой OpenAPI и пояснительная записка](hw3/README.md) |
 | ПР-4. Рефакторинг и HTTP-сервис | [Код и запуск](hw4/README.md), [OpenAPI для POST /classify](hw4/openapi.yaml) |
-| ПР-5. Тесты | [Юнит- и интеграционные тесты](hw4/src/test/java/review) |
+| ПР-5. Тесты | [Команды проверки](hw4/README.md#тесты), [код тестов](hw4/src/test/java/review) |
 
 ## Запуск
 
@@ -26,4 +26,4 @@ java -jar target/review-classifier-1.0.jar config/application.properties
 curl -i -X POST http://127.0.0.1:8080/classify -H "Content-Type: application/json" --data-binary "@request.json"
 ```
 
-В Windows PowerShell используйте `curl.exe`. Для запроса из `request.json` сервис возвращает HTTP 200 и `{"sentiment":"negative"}`.
+Для запроса из `request.json` сервис возвращает HTTP 200 и `{"sentiment":"negative"}`. [Команды для Windows PowerShell и пример ответа 400](hw4/README.md#ручная-проверка-в-powershell).

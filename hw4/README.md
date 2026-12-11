@@ -8,42 +8,53 @@
 
 ## Тесты
 
-```bash
-mvn test
+`mvn test` запускает все тесты. Чтобы показать их по отдельности:
+
+```powershell
+mvn "-Dtest=ReviewClassifierTest,ClassifyReviewTest" test
+mvn "-Dtest=ReviewIntegrationTest" test
 ```
+
+Первый вызов запускает 11 юнит-проверок, второй — 4 интеграционные. Параметризованные случаи Maven считает отдельно.
 
 Юнит-тесты проверяют правило определения тональности, входные данные и передачу результата на сохранение. Вместо файла в них используется список в памяти.
 
 Интеграционные тесты сами запускают HTTP-сервер на свободном локальном порту. Они проверяют ответ `POST /classify`, запись результата в отдельный временный файл, ошибку валидации и сбой записи. Обычный сервер для этого запускать не нужно. Отчёты о прогоне создаются в `target/surefire-reports`.
 
-## Ручная проверка
+## Ручная проверка в PowerShell
 
-```bash
-mvn clean package
+В первом терминале из папки `hw4` соберите проект и запустите сервер.
+
+```powershell
+mvn clean verify
 java -jar target/review-classifier-1.0.jar config/application.properties
 ```
 
-Для проверки в другом терминале отправьте отзыв. В Windows PowerShell можно использовать `curl.exe`.
-
-```bash
-curl -i -X POST http://127.0.0.1:8080/classify -H "Content-Type: application/json" --data-binary "@request.json"
-```
-
-Ожидаемый результат — HTTP 200 и JSON.
-
-```json
-{"sentiment":"negative"}
-```
-
-Для проверки валидации в PowerShell отправьте пустой объект.
+Если Maven распакован в `%LOCALAPPDATA%` и команда `mvn` недоступна, для версии 3.9.11 используйте:
 
 ```powershell
-curl.exe -i -X POST http://127.0.0.1:8080/classify -H "Content-Type: application/json" --data-binary "{}"
+& "$env:LOCALAPPDATA\apache-maven-3.9.11\bin\mvn.cmd" clean verify
 ```
 
-Для пустого текста или некорректного JSON API возвращает 400. Если результат не удалось записать, API отвечает 500, а сервер продолжает принимать запросы.
+После `BUILD SUCCESS` и запуска сервера откройте второй терминал в той же папке. Оставьте первый терминал открытым.
+
+```powershell
+curl.exe -i -H "Content-Type: application/json" --data-binary "@request.json" http://127.0.0.1:8080/classify
+curl.exe -i -H "Content-Type: application/json" --data-binary "{}" http://127.0.0.1:8080/classify
+Get-Content .\logs\reviews.log -Tail 1
+```
+
+| Проверка | Ожидаемый результат |
+| --- | --- |
+| Отзыв из `request.json` | `200 OK` и `{"sentiment":"negative"}` |
+| Пустой JSON-объект | `400 Bad Request` и поле `error` |
+| Последняя строка журнала | Время обработки и метка `negative` |
+
+Ответ `500` при сбое записи проверяет интеграционный тест `reportsStorageFailure`. Чтобы остановить сервер, нажмите Ctrl+C в первом терминале.
 
 ## Структура проекта
+
+`ReviewController` читает JSON и передаёт текст в `ClassifyReview`. Сценарий проверяет текст, вызывает `ReviewClassifier` и сохраняет метку через `ResultStore`. При запуске сервер подставляет файловую реализацию `FileResultStore`.
 
 - `domain` — алгоритм классификации, тип результата и интерфейс его сохранения
 - `application` — валидация текста и сценарий классификации
