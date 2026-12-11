@@ -35,6 +35,12 @@ curl -i -X POST http://127.0.0.1:8080/classify -H "Content-Type: application/jso
 {"sentiment":"negative"}
 ```
 
+Для проверки валидации в PowerShell отправьте пустой объект.
+
+```powershell
+curl.exe -i -X POST http://127.0.0.1:8080/classify -H "Content-Type: application/json" --data-binary "{}"
+```
+
 Для пустого текста или некорректного JSON API возвращает 400. Если результат не удалось записать, API отвечает 500, а сервер продолжает принимать запросы.
 
 ## Структура проекта
