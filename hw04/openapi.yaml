@@ -1,0 +1,76 @@
+openapi: 3.0.3
+info:
+  title: Сервис классификации отзывов
+  version: '1.0'
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /classify:
+    post:
+      summary: Определить тональность отзыва
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 5000
+                  description: Текст должен содержать хотя бы один непробельный символ. Лимит задан в конфигурации сервера.
+            example:
+              text: Товар ужасный, сломался через день!
+      responses:
+        '200':
+          description: Тональность отзыва
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sentiment]
+                properties:
+                  sentiment:
+                    type: string
+                    enum: [positive, negative]
+              example:
+                sentiment: negative
+        '400':
+          description: Некорректный JSON или недопустимое поле text
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Поле text должно содержать непустой текст
+        '413':
+          description: Тело запроса превышает лимит в конфигурации сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Отсутствует или не поддерживается Content-Type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Не удалось сохранить результат
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Не удалось сохранить результат
+components:
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
